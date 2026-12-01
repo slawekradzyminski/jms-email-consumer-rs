@@ -1,9 +1,10 @@
-//! Spring Boot Actuator's endpoints as the stacks use them on port 4002: `/actuator/health` (the
+//! The actuator endpoints the stacks use on port 4002: `/actuator/health` (the
 //! watchdog's probe), its `liveness` and `readiness` groups, the Prometheus scrape and the
 //! discovery page.
 //!
 //! Health is `UP` (200) while the listener is attached to its queue and the SMTP server answers,
-//! `DOWN` (503) otherwise, as the Java consumer's JMS and mail health indicators reported it.
+//! `DOWN` (503) otherwise. Paths, bodies and media types follow the actuator contract that
+//! watchdogs and scrapers already expect.
 
 use std::sync::Arc;
 
@@ -62,7 +63,7 @@ async fn health(State(state): State<AppState>) -> Response {
 
 async fn health_group(Path(group): Path<String>) -> Response {
     match group.as_str() {
-        // The application's own state only, as Spring's probe groups report it.
+        // The probe groups report the process only, not its dependencies.
         "liveness" | "readiness" => respond(
             StatusCode::OK,
             ACTUATOR_JSON,
@@ -97,7 +98,7 @@ async fn index(headers: HeaderMap) -> Response {
     respond(StatusCode::OK, ACTUATOR_JSON, body.to_string())
 }
 
-/// Spring Boot's error body for an unknown path.
+/// The actuator-style error body for an unknown path.
 async fn not_found(uri: Uri) -> Response {
     let body: Value = json!({
         "timestamp": crate::clock::now(),

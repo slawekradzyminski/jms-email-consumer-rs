@@ -1,5 +1,5 @@
-//! `/actuator/prometheus` in the Prometheus text format: the application and process timings the
-//! Java consumer's Micrometer registry exposed under the same names, plus the consumer's own
+//! `/actuator/prometheus` in the Prometheus text format: application and process timings under
+//! the metric names dashboards already use, plus the consumer's own
 //! delivery counters and broker connection gauge.
 
 use std::collections::BTreeMap;

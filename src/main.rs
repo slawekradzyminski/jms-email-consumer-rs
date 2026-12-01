@@ -1,5 +1,5 @@
-//! `jms-email-consumer-rs [healthcheck]`. Any other argument (Compose passes the Java image's
-//! `-Xmx64m`) is ignored, so the image replaces the Java one without Compose changes.
+//! `jms-email-consumer-rs [healthcheck]`. Any other argument (older Compose files pass
+//! `-Xmx64m`) is ignored.
 
 use std::process::ExitCode;
 use std::sync::Arc;

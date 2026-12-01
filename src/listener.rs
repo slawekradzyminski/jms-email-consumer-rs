@@ -1,13 +1,12 @@
-//! The queue listener. The Java consumer read the `email` queue over `OpenWire` with a transacted
-//! JMS session; Artemis's default acceptor also speaks AMQP 1.0, so this port reads the same queue
-//! with the same URL, user and password.
+//! The queue listener. It reads the `email` queue over AMQP 1.0 from Artemis's default acceptor,
+//! using the configured broker URL, user and password.
 //!
-//! What producers and operators observe is kept:
+//! Behaviour producers and operators rely on:
 //! - one message at a time, in queue order;
 //! - a message that cannot be delivered (no or unknown `_awesome_` type id, a body that is not an
 //!   `EmailDto`, no recipient or text, an SMTP failure) is tried again after one second, seven
-//!   deliveries in all (the `OpenWire` client's default redelivery policy), and then moves to the
-//!   broker's dead-letter address (`DLQ`) with its body and properties;
+//!   deliveries in all (the first plus six redeliveries), and then moves to the broker's
+//!   dead-letter address (`DLQ`) with its body and properties;
 //! - a lost broker connection is retried every five seconds.
 
 use std::sync::Arc;
@@ -28,11 +27,11 @@ use crate::email::{self, DecodeError, EmailDto, TYPE_ID_PROPERTY};
 use crate::mailer::{MailError, Mailer};
 use crate::metrics::Metrics;
 
-/// Deliveries of one message before it is dead-lettered (`maximumRedeliveries` 6 + 1).
+/// Deliveries of one message before it is dead-lettered (the first plus six redeliveries).
 pub const MAX_DELIVERIES: u32 = 7;
 /// Pause before a failed message is returned for its next delivery.
 pub const REDELIVERY_DELAY: Duration = Duration::from_secs(1);
-/// Pause between connection attempts (Spring's listener container recovery interval).
+/// Pause between connection attempts.
 pub const RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Artemis sends an empty frame at least every half of this, so a silent broker is noticed.
@@ -181,8 +180,8 @@ impl Listener {
 
     async fn consume(&self) -> Result<(), BrokerError> {
         let (mut connection, mut session) = open(&self.broker).await?;
-        // The `queue` capability makes an absent `email` address an anycast queue, as the Java
-        // listener's JMS queue did.
+        // The `queue` capability makes an absent `email` address an anycast queue, so producers
+        // and this consumer share one queue rather than a topic.
         let source = Source::builder()
             .address(self.queue.clone())
             .capabilities(Array::from(vec![Symbol::from("queue")]))

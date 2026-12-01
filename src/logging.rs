@@ -1,4 +1,4 @@
-//! Console logs in Spring Boot's two shapes: its plain console layout, or one ECS JSON object per
+//! Console logs in two shapes: a plain console layout, or one ECS JSON object per
 //! line (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`). `RUST_LOG` overrides the default `info` level.
 
 use std::fmt::{self, Write as _};
@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_lines_follow_spring_boots_console_layout() {
+    fn plain_lines_follow_the_console_layout() {
         let text = capture(LogFormat::Plain, || {
             tracing::info!(target: "listener", count = 3, "Sent {} email", "GENERIC");
         });

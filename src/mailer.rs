@@ -1,5 +1,5 @@
 //! SMTP delivery: one plain-text UTF-8 message per email, sent over a fresh unauthenticated SMTP
-//! connection (Mailpit in every stack), as Spring's `JavaMailSender` sent a `SimpleMailMessage`.
+//! connection (Mailpit in every stack).
 
 use std::time::Duration;
 
@@ -47,7 +47,7 @@ impl Mailer {
         let from: Mailbox = from
             .parse()
             .map_err(|e| format!("EMAIL_FROM is not an email address ('{from}'): {e}"))?;
-        // Plain SMTP without authentication, as Spring's mail sender was configured.
+        // Plain SMTP without authentication: the stacks' Mailpit accepts anything.
         let build = |timeout| {
             AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
                 .port(port)
@@ -69,8 +69,8 @@ impl Mailer {
             .parse()
             .map_err(|_| MailError::InvalidRecipient(to.to_string()))?;
         let mut text = email.message.clone().ok_or(MailError::NoContent)?;
-        // JavaMail ended a text's last line with a line break, whatever its transfer encoding,
-        // so Mailpit shows `text\r\n`; an empty text stays empty.
+        // The text always ends with a line break, whatever its transfer encoding, so Mailpit
+        // shows `text\r\n`; an empty text stays empty.
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }

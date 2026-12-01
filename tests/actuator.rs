@@ -144,7 +144,7 @@ async fn the_discovery_page_links_the_exposed_endpoints() {
 }
 
 #[tokio::test]
-async fn unknown_paths_answer_spring_boots_404_body() {
+async fn unknown_paths_answer_the_actuator_404_body() {
     let answer = get(&state(closed_port().await, true), "/actuator/env").await;
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
     let body = answer.json();
