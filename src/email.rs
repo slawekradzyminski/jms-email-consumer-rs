@@ -54,8 +54,8 @@ impl Template {
         }
     }
 
-    /// `EmailTemplate.fromValue`: the exact constant name, anything else is `GENERIC`, so a newer
-    /// producer cannot poison the queue.
+    /// The exact template name; anything else is `GENERIC`, so a newer producer cannot poison
+    /// the queue.
     pub fn from_value(value: &str) -> Template {
         Template::ALL
             .into_iter()
