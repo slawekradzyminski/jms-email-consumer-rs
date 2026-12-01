@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Container contract of the consumer image: Artemis -> consumer -> Mailpit on a disposable Docker
-# network, with the checks of the Java consumer's scripts/native-smoke.sh (3.6.0) and more.
+# network.
 #
 # Usage: scripts/container-smoke.sh [image]   (default: jms-email-consumer-rs:local)
 #        SMOKE_ECS=true scripts/container-smoke.sh IMAGE   (ECS JSON logs, as on the server)
@@ -98,7 +98,7 @@ wait_until 120 "Artemis did not become ready" broker_ready
 
 log_env=()
 [[ "$ecs" == true ]] && log_env=(--env LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs)
-# Compose passes the Java image's heap flag on the server; the binary ignores it.
+# Older Compose files pass a heap flag; the binary ignores it.
 docker run --detach --name "$consumer" --network "$network" --memory 160m \
   --publish 127.0.0.1::4002 \
   --env SPRING_ACTIVEMQ_BROKER_URL=tcp://activemq:61616 \
@@ -163,7 +163,7 @@ for message in messages:
     if sender != "awesome@testing.com":
         raise SystemExit(f"FAIL: {message['Subject']!r} sent from {sender}")
     text = get("/api/v1/message/" + message["ID"])["Text"]
-    # The text as the producer rendered it; SMTP ends the last line with CRLF, as JavaMail did.
+    # The text as the producer rendered it; SMTP ends the last line with CRLF.
     if text != body.replace("\n", "\r\n") + "\r\n":
         raise SystemExit(f"FAIL: {message['Subject']!r} body changed: {text!r}")
 

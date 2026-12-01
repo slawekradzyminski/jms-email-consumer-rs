@@ -1,19 +1,18 @@
-//! Settings read from the environment with the Java consumer's variable names and defaults
-//! (`application.yml` of jms-email-consumer 3.6.0), so the image replaces the Java one without
-//! Compose changes.
+//! Settings read from the environment. The variable names (`SPRING_ACTIVEMQ_*`, `SPRING_MAIL_*`)
+//! and defaults are kept for compatibility with existing Compose deployments.
 
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogFormat {
-    /// Spring Boot's console layout.
+    /// One human-readable line per event.
     Plain,
     /// One ECS JSON object per line (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
     Ecs,
 }
 
-/// Where the broker listens. The Java consumer spoke `OpenWire` to `tcp://host:port`; the same
-/// Artemis acceptor also speaks AMQP 1.0, which this port uses.
+/// Where the broker listens. The configured `tcp://host:port` is Artemis's default acceptor,
+/// which also speaks AMQP 1.0, the protocol this consumer uses.
 #[derive(Clone, PartialEq, Eq)]
 pub struct BrokerConfig {
     pub host: String,
@@ -95,7 +94,7 @@ impl Config {
             broker: BrokerConfig {
                 host,
                 port,
-                // An empty user or password is a value, as in Spring.
+                // An empty user or password is a value, not a missing one.
                 user: lookup("SPRING_ACTIVEMQ_USER").unwrap_or_else(|| "admin".into()),
                 password: lookup("SPRING_ACTIVEMQ_PASSWORD").unwrap_or_else(|| "admin".into()),
             },
@@ -163,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_the_java_consumers() {
+    fn defaults_match_the_deployed_stacks() {
         let config = load(&[]).unwrap();
         assert_eq!(
             config.broker,

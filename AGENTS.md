@@ -1,6 +1,7 @@
 # jms-email-consumer-rs contributor guide
 
-Rust port of `jms-email-consumer` (Java). Use English for everything in this repository.
+Email consumer of the Awesome Testing shop (Artemis queue to SMTP). Use English for everything
+in this repository.
 
 ## Verification
 
@@ -23,10 +24,9 @@ After changing the Dockerfile or runtime behaviour, build the image and run
 
 ## Behaviour contract
 
-- What producers and operators observe stays as the Java consumer 3.6.0 had it: the queue, the
-  `_awesome_` type ids, the JSON binding rules, unchanged subject and text, seven deliveries one
-  second apart before `DLQ`, the environment variables, port 4002 and the health endpoint. Record
-  every intentional difference in PORTING.md.
-- There is no Java parity harness, no golden test and no mutation testing: the Rust tests, the
-  container smoke script, the e2e suite and the course gate are the safety net. Add tests with
-  every change.
+- Producers and operators rely on: the queue, the `_awesome_` type ids, the JSON binding rules,
+  unchanged subject and text, seven deliveries one second apart before `DLQ`, the environment
+  variables, port 4002 and the health endpoint. Change them only deliberately and document the
+  change in README.md.
+- There is no mutation testing: the Rust tests, the container smoke script, the e2e suite and the
+  course gate are the safety net. Add tests with every change.

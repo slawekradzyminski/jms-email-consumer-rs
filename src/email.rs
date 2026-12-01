@@ -1,9 +1,9 @@
 //! The email message contract shared with the producers (the backend and notification-service):
 //! a JSON text message on the `email` queue whose `_awesome_` property names the payload type.
 //!
-//! The payload is bound as the Java consumer's Jackson converter bound `EmailDto`: unknown fields
-//! are ignored, `null` and absent fields are `None`, scalar values of text fields are taken as
-//! their text (`5` → `"5"`), and an object or array where text is expected fails the message.
+//! The payload is bound leniently: unknown fields are ignored, `null` and absent fields are
+//! `None`, scalar values of text fields are taken as their text (`5` → `"5"`), and an object or
+//! array where text is expected fails the message.
 //! The backend renders every subject and body; `template` is only metadata for the log, and a
 //! template name this consumer does not know is bound as `GENERIC`.
 
@@ -12,15 +12,14 @@ use serde_json::{Map, Value};
 /// The JMS property carrying the payload type id.
 pub const TYPE_ID_PROPERTY: &str = "_awesome_";
 
-/// The type ids the Java consumer resolved to `EmailDto`: its two explicit mappings and the
-/// class name the backend sends.
+/// The accepted type ids: the short name, and both spellings of the class name producers send.
 pub const TYPE_IDS: [&str; 3] = [
     "EmailDTO",
     "com.awesome.testing.dto.email.EmailDTO",
     "com.awesome.testing.dto.email.EmailDto",
 ];
 
-/// `EmailTemplate` of the Java consumer, in declaration order.
+/// The email templates producers name, in a fixed order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Template {
     Generic,
@@ -55,8 +54,8 @@ impl Template {
         }
     }
 
-    /// `EmailTemplate.fromValue`: the exact constant name, anything else is `GENERIC`, so a newer
-    /// producer cannot poison the queue.
+    /// The exact template name; anything else is `GENERIC`, so a newer producer cannot poison
+    /// the queue.
     pub fn from_value(value: &str) -> Template {
         Template::ALL
             .into_iter()
@@ -75,7 +74,7 @@ pub struct EmailDto {
 }
 
 impl EmailDto {
-    /// The template as the log line names it (`null` when absent, as Java printed it).
+    /// The template as the log line names it (`null` when absent).
     pub fn template_name(&self) -> &'static str {
         self.template.map_or("null", Template::name)
     }
@@ -132,7 +131,7 @@ fn kind(value: &Value) -> &'static str {
     }
 }
 
-/// A `String` field as Jackson binds it: scalars as their text, objects and arrays rejected.
+/// A text field: scalars as their text, objects and arrays rejected.
 fn scalar_text(field: &'static str, value: &Value) -> Result<Option<String>, DecodeError> {
     match value {
         Value::Null => Ok(None),
@@ -172,7 +171,7 @@ mod tests {
 
     const DTO: Option<&str> = Some("EmailDTO");
 
-    /// The producer contract fixture of the backend and the Java consumer, byte-identical.
+    /// The producer contract fixture shared with the backend, byte-identical.
     const FIXTURE: &str = include_str!("../tests/fixtures/email-jms-contract.json");
 
     fn contract() -> (String, String, String) {
