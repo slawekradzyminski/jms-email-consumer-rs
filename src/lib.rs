@@ -1,5 +1,5 @@
-//! Rust port of `jms-email-consumer`: reads the emails the backend and notification-service queue
-//! on Artemis and delivers them over SMTP (Mailpit in every stack), with actuator health and
+//! The shop's email consumer: reads the emails the backend and notification-service queue on
+//! Artemis and delivers them over SMTP (Mailpit in every stack), with actuator health and
 //! Prometheus metrics on port 4002.
 
 pub mod clock;
