@@ -240,4 +240,114 @@ mod tests {
         let config = load(&[("SPRING_ACTIVEMQ_PASSWORD", "hunter2")]).unwrap();
         assert!(!format!("{config:?}").contains("hunter2"));
     }
+
+    #[test]
+    fn ports_are_trimmed_and_must_be_1_to_65535() {
+        assert_eq!(
+            load(&[("SPRING_MAIL_PORT", " 2525 ")]).unwrap().mail_port,
+            2525
+        );
+        assert_eq!(load(&[("SERVER_PORT", "65535")]).unwrap().port, 65535);
+        for value in ["65536", "-1", "0", "4002.0"] {
+            assert_eq!(
+                load(&[("SERVER_PORT", value)]).unwrap_err(),
+                format!("SERVER_PORT must be a port number but was '{value}'")
+            );
+        }
+    }
+
+    #[test]
+    fn blank_values_fall_back_to_the_defaults() {
+        let config = load(&[
+            ("SPRING_ACTIVEMQ_BROKER_URL", " "),
+            ("ACTIVEMQ_DESTINATION", ""),
+            ("SPRING_MAIL_HOST", "  "),
+            ("SERVER_PORT", ""),
+            ("LOGGING_STRUCTURED_FORMAT_CONSOLE", "  "),
+        ])
+        .unwrap();
+
+        assert_eq!(config, load(&[]).unwrap());
+    }
+
+    #[test]
+    fn an_empty_broker_user_or_password_is_kept() {
+        let config = load(&[
+            ("SPRING_ACTIVEMQ_USER", ""),
+            ("SPRING_ACTIVEMQ_PASSWORD", ""),
+        ])
+        .unwrap();
+
+        assert_eq!(config.broker.user, "");
+        assert_eq!(config.broker.password, "");
+    }
+
+    #[test]
+    fn the_log_format_ignores_case_and_whitespace() {
+        assert_eq!(
+            load(&[("LOGGING_STRUCTURED_FORMAT_CONSOLE", " ECS ")])
+                .unwrap()
+                .log_format,
+            LogFormat::Ecs
+        );
+        assert_eq!(
+            load(&[("LOGGING_STRUCTURED_FORMAT_CONSOLE", "Logstash")]).unwrap_err(),
+            "LOGGING_STRUCTURED_FORMAT_CONSOLE supports only 'ecs' but was 'logstash'"
+        );
+    }
+
+    #[test]
+    fn the_destination_may_omit_the_queue_prefix() {
+        assert_eq!(
+            load(&[("ACTIVEMQ_DESTINATION", "outbound")])
+                .unwrap()
+                .destination,
+            "outbound"
+        );
+        assert_eq!(
+            load(&[("ACTIVEMQ_DESTINATION", "topic://news")])
+                .unwrap()
+                .destination,
+            "topic://news"
+        );
+    }
+
+    #[test]
+    fn more_broker_url_forms() {
+        let parsed = |url| parse_broker_url(url).unwrap();
+        assert_eq!(parsed("TCP://Broker:1"), ("Broker".into(), 1));
+        assert_eq!(parsed("  amqp://host:5673/vhost  "), ("host".into(), 5673));
+        assert_eq!(parsed("tcp://activemq"), ("activemq".into(), 61616));
+        assert_eq!(parsed("failover:tcp://a:2"), ("a".into(), 2));
+        assert_eq!(parsed("failover:(tcp://only:3)"), ("only".into(), 3));
+        assert_eq!(parsed("tcp://[::1]:61616"), ("[::1]".into(), 61616));
+    }
+
+    #[test]
+    fn broken_broker_urls_are_explained() {
+        for url in [
+            "",
+            "tcp://",
+            "tcp://host:",
+            "tcp://host:70000",
+            "ssl://host:1",
+            "failover:()",
+        ] {
+            assert_eq!(
+                parse_broker_url(url),
+                Err(format!(
+                    "SPRING_ACTIVEMQ_BROKER_URL is not a tcp:// or amqp:// URL: '{url}'"
+                )),
+                "{url:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_broker_url_is_amqp_on_the_configured_port() {
+        let config = load(&[("SPRING_ACTIVEMQ_BROKER_URL", "tcp://activemq:61616")]).unwrap();
+
+        assert_eq!(config.broker.url(), "amqp://activemq:61616");
+        assert!(format!("{:?}", config.broker).contains("password: \"<redacted>\""));
+    }
 }

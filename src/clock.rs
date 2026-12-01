@@ -55,4 +55,35 @@ mod tests {
         assert_eq!(at(4_107_542_399, 999), "2100-02-28T23:59:59.999Z");
         assert_eq!(at(4_107_542_400, 0), "2100-03-01T00:00:00.000Z");
     }
+
+    #[test]
+    fn handles_leap_days_and_year_ends() {
+        assert_eq!(at(1_709_164_800, 0), "2024-02-29T00:00:00.000Z");
+        assert_eq!(at(946_684_799, 999), "1999-12-31T23:59:59.999Z");
+        assert_eq!(at(946_684_800, 0), "2000-01-01T00:00:00.000Z");
+        assert_eq!(at(1_735_603_200, 0), "2024-12-31T00:00:00.000Z");
+    }
+
+    #[test]
+    fn truncates_to_milliseconds() {
+        let time = UNIX_EPOCH + Duration::from_nanos(1_999_999);
+
+        assert_eq!(iso_millis(time), "1970-01-01T00:00:00.001Z");
+    }
+
+    #[test]
+    fn times_before_the_epoch_show_the_epoch() {
+        assert_eq!(
+            iso_millis(UNIX_EPOCH - Duration::from_secs(1)),
+            "1970-01-01T00:00:00.000Z"
+        );
+    }
+
+    #[test]
+    fn now_has_the_fixed_width_format() {
+        let now = now();
+
+        assert_eq!(now.len(), "2026-12-01T11:10:19.392Z".len(), "{now}");
+        assert!(now.ends_with('Z') && now.as_bytes()[10] == b'T', "{now}");
+    }
 }

@@ -152,3 +152,63 @@ async fn unknown_paths_answer_spring_boots_404_body() {
     assert_eq!(body["error"], "Not Found");
     assert_eq!(body["path"], "/actuator/env");
 }
+
+async fn get_with_host(state: &AppState, path: &str, host: Option<&str>) -> Answer {
+    let mut request = Request::get(path);
+    if let Some(host) = host {
+        request = request.header(header::HOST, host);
+    }
+    let response = router(state.clone())
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Answer {
+        status,
+        content_type: String::new(),
+        body: String::from_utf8(bytes.to_vec()).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn the_discovery_page_falls_back_to_localhost_for_a_missing_or_odd_host() {
+    let state = state(closed_port().await, true);
+    for host in [None, Some(""), Some("evil host")] {
+        let answer = get_with_host(&state, "/actuator", host).await;
+        assert_eq!(
+            answer.json()["_links"]["self"]["href"],
+            "http://localhost/actuator",
+            "{host:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn health_is_down_while_detached_even_with_smtp_unreachable() {
+    let answer = get(&state(closed_port().await, false), "/actuator/health").await;
+
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(answer.json()["status"], "DOWN");
+}
+
+#[tokio::test]
+async fn nested_probe_group_paths_are_unknown() {
+    let answer = get(
+        &state(closed_port().await, true),
+        "/actuator/health/liveness/extra",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(answer.body, "");
+}
+
+#[tokio::test]
+async fn the_root_path_answers_the_404_body() {
+    let answer = get(&state(closed_port().await, true), "/").await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(answer.content_type, "application/json");
+    assert_eq!(answer.json()["path"], "/");
+}

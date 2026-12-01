@@ -302,4 +302,146 @@ mod tests {
             "Failed to resolve type id [Foo]"
         );
     }
+
+    #[test]
+    fn type_ids_must_match_exactly() {
+        for type_id in [
+            "",
+            " EmailDTO",
+            "EmailDTO ",
+            "EmailDto",
+            "com.awesome.testing.dto.EmailDTO",
+        ] {
+            assert_eq!(
+                decode(Some(type_id), "{}"),
+                Err(DecodeError::UnknownTypeId(type_id.into())),
+                "{type_id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_type_id_is_checked_before_the_body() {
+        assert_eq!(decode(None, "not json"), Err(DecodeError::MissingTypeId));
+        assert_eq!(
+            decode(Some("Foo"), "not json"),
+            Err(DecodeError::UnknownTypeId("Foo".into()))
+        );
+    }
+
+    #[test]
+    fn text_is_kept_unchanged() {
+        let email = decode(
+            DTO,
+            r#"{"to":" a@b.test ","subject":"Zażółć ✓ \"q\"","message":"line 1\r\n\tline 2\n","template":"ORDER_SHIPPED"}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            email,
+            EmailDto {
+                to: Some(" a@b.test ".into()),
+                subject: Some("Zażółć ✓ \"q\"".into()),
+                message: Some("line 1\r\n\tline 2\n".into()),
+                template: Some(Template::OrderShipped),
+            }
+        );
+        assert_eq!(email.template_name(), "ORDER_SHIPPED");
+    }
+
+    #[test]
+    fn an_empty_or_padded_template_name_is_generic() {
+        for name in ["", " ORDER_SHIPPED", "ORDER_SHIPPED "] {
+            let body = serde_json::json!({ "template": name }).to_string();
+            assert_eq!(
+                decode(DTO, &body).unwrap().template,
+                Some(Template::Generic),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn numbers_keep_their_json_text() {
+        let email = decode(DTO, r#"{"subject":-0.5,"message":12345678901234567890}"#).unwrap();
+
+        assert_eq!(email.subject.as_deref(), Some("-0.5"));
+        assert_eq!(email.message.as_deref(), Some("12345678901234567890"));
+    }
+
+    #[test]
+    fn other_top_level_values_are_not_an_email() {
+        assert_eq!(decode(DTO, "5"), Err(DecodeError::NotAnObject("a number")));
+        assert_eq!(
+            decode(DTO, "true"),
+            Err(DecodeError::NotAnObject("a boolean"))
+        );
+        assert!(matches!(
+            decode(DTO, r#"{"to":"a"} trailing"#),
+            Err(DecodeError::NotJson(_))
+        ));
+    }
+
+    #[test]
+    fn an_error_in_any_field_fails_even_when_other_fields_are_fine() {
+        assert_eq!(
+            decode(DTO, r#"{"to":"a@b.test","subject":"s","message":[]}"#),
+            Err(DecodeError::Field {
+                field: "message",
+                found: "an array"
+            })
+        );
+        assert_eq!(
+            decode(DTO, r#"{"to":"a@b.test","properties":true}"#),
+            Err(DecodeError::Field {
+                field: "properties",
+                found: "a boolean"
+            })
+        );
+    }
+
+    #[test]
+    fn template_names_are_unique_and_in_declaration_order() {
+        let names: Vec<&str> = Template::ALL.into_iter().map(Template::name).collect();
+        let mut sorted = Template::ALL.to_vec();
+        sorted.sort();
+
+        assert_eq!(sorted, Template::ALL);
+        assert_eq!(
+            names,
+            [
+                "GENERIC",
+                "PASSWORD_RESET_REQUESTED",
+                "PASSWORD_RESET_CONFIRMED",
+                "BACK_IN_STOCK",
+                "ORDER_SHIPPED",
+                "ORDER_DELIVERED",
+                "RETURN_UPDATED"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_error_explains_itself() {
+        assert_eq!(
+            DecodeError::NotText.to_string(),
+            "The message body is not text"
+        );
+        assert_eq!(
+            DecodeError::NotJson("bad".into()).to_string(),
+            "The message body is not JSON: bad"
+        );
+        assert_eq!(
+            DecodeError::NotAnObject("null").to_string(),
+            "Cannot bind EmailDto from null"
+        );
+        assert_eq!(
+            DecodeError::Field {
+                field: "to",
+                found: "an object"
+            }
+            .to_string(),
+            "Cannot bind EmailDto.to from an object"
+        );
+    }
 }

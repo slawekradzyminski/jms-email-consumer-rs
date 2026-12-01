@@ -232,4 +232,146 @@ mod tests {
         assert!(Mailer::new("localhost", 1025, "not an address").is_err());
         assert!(Mailer::new("localhost", 1025, "Shop <shop@example.test>").is_ok());
     }
+
+    fn header_lines(raw: &str) -> Vec<&str> {
+        raw.split("\r\n\r\n")
+            .next()
+            .unwrap()
+            .split("\r\n")
+            .collect()
+    }
+
+    #[test]
+    fn a_line_break_in_the_subject_cannot_add_a_header() {
+        let message = mailer()
+            .message(&email(
+                "u@example.test",
+                Some("Hi\r\nBcc: evil@example.test"),
+                Some("m"),
+            ))
+            .unwrap();
+        let raw = formatted(&message);
+
+        assert!(
+            !header_lines(&raw)
+                .iter()
+                .any(|line| line.starts_with("Bcc:")),
+            "{raw}"
+        );
+        assert_eq!(message.envelope().to().len(), 1);
+    }
+
+    #[test]
+    fn ascii_text_is_sent_as_7bit_with_crlf_line_endings() {
+        let message = mailer()
+            .message(&email("u@example.test", Some("s"), Some("a\nb")))
+            .unwrap();
+        let raw = formatted(&message);
+
+        assert!(raw.contains("Content-Transfer-Encoding: 7bit\r\n"), "{raw}");
+        assert!(raw.ends_with("\r\n\r\na\r\nb\r\n"), "{raw}");
+    }
+
+    #[test]
+    fn a_text_ending_in_crlf_gets_no_extra_line_break() {
+        let message = mailer()
+            .message(&email("u@example.test", Some("s"), Some("a\r\nb\r\n")))
+            .unwrap();
+
+        assert!(formatted(&message).ends_with("\r\n\r\na\r\nb\r\n"));
+    }
+
+    #[test]
+    fn non_ascii_text_is_base64_and_decodes_to_the_original() {
+        let message = mailer()
+            .message(&email("u@example.test", Some("s"), Some("Treść ✓")))
+            .unwrap();
+        let raw = formatted(&message);
+
+        assert!(
+            raw.contains("Content-Transfer-Encoding: base64\r\n"),
+            "{raw}"
+        );
+        // base64 of "Treść ✓\r\n".
+        assert!(raw.ends_with("\r\n\r\nVHJlxZvEhyDinJMNCg=="), "{raw}");
+    }
+
+    #[test]
+    fn long_lines_are_quoted_printable_and_wrapped() {
+        let text = "y".repeat(1200);
+        let message = mailer()
+            .message(&email("u@example.test", Some("s"), Some(&text)))
+            .unwrap();
+        let raw = formatted(&message);
+        let body = raw.split_once("\r\n\r\n").unwrap().1;
+
+        assert!(
+            raw.contains("Content-Transfer-Encoding: quoted-printable\r\n"),
+            "{raw}"
+        );
+        assert!(body.split("\r\n").all(|line| line.len() <= 76), "{body}");
+        assert_eq!(body.replace("=\r\n", "").trim_end(), text);
+    }
+
+    #[test]
+    fn an_empty_text_stays_empty() {
+        let message = mailer()
+            .message(&email("u@example.test", Some("s"), Some("")))
+            .unwrap();
+        let raw = formatted(&message);
+
+        assert_eq!(raw.split_once("\r\n\r\n").unwrap().1, "");
+    }
+
+    #[test]
+    fn surrounding_whitespace_around_the_recipient_is_ignored() {
+        let message = mailer()
+            .message(&email("  u@example.test  ", Some("s"), Some("m")))
+            .unwrap();
+
+        assert_eq!(message.envelope().to()[0].to_string(), "u@example.test");
+    }
+
+    #[test]
+    fn an_empty_subject_is_still_a_subject_header() {
+        let message = mailer()
+            .message(&email("u@example.test", Some(""), Some("m")))
+            .unwrap();
+        let raw = formatted(&message);
+
+        assert!(
+            header_lines(&raw)
+                .iter()
+                .any(|line| line.starts_with("Subject:")),
+            "{raw}"
+        );
+    }
+
+    #[test]
+    fn the_sender_display_name_is_kept() {
+        let mailer = Mailer::new("localhost", 1025, "Awesome Shop <shop@example.test>").unwrap();
+        let message = mailer
+            .message(&email("u@example.test", Some("s"), Some("m")))
+            .unwrap();
+
+        assert!(formatted(&message).contains("From: \"Awesome Shop\" <shop@example.test>\r\n"));
+        assert_eq!(
+            message.envelope().from().unwrap().to_string(),
+            "shop@example.test"
+        );
+    }
+
+    #[test]
+    fn errors_quote_the_bad_value() {
+        let error = mailer()
+            .message(&email("nope", Some("s"), Some("m")))
+            .unwrap_err();
+
+        assert_eq!(error.to_string(), "Illegal address in string ``nope''");
+        let config = Mailer::new("localhost", 1025, "nope").err().unwrap();
+        assert!(
+            config.starts_with("EMAIL_FROM is not an email address ('nope'): "),
+            "{config}"
+        );
+    }
 }
