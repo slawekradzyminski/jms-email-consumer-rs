@@ -1,11 +1,8 @@
 # jms-email-consumer-rs
 
-A Rust port of [jms-email-consumer](https://github.com/slawekradzyminski/jms-email-consumer) 3.6.0
-for the Awesome Testing shop. It reads the emails the backend and notification-service put on the
-Artemis queue `email` and delivers them over SMTP (Mailpit in every stack), with actuator health
-and Prometheus metrics on port 4002. It is a drop-in replacement for the Java image
-`slawekradzyminski/consumer`: same queue, message contract, environment variables, port and
-health endpoint. See [PORTING.md](PORTING.md) for the contract and the deliberate differences.
+The email consumer of the Awesome Testing shop. It reads the emails the backend and
+notification-service put on the Artemis queue `email` (over AMQP 1.0) and delivers them over SMTP
+(Mailpit in every stack), with actuator health and Prometheus metrics on port 4002.
 
 Image: `slawekradzyminski/consumer-rs` (distroless, about 57 MiB, a few MiB of memory).
 
@@ -18,6 +15,8 @@ scripts/container-smoke.sh jms-email-consumer-rs:local
 
 ## Configuration
 
+The `SPRING_*` names are kept for compatibility with existing Compose deployments.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SPRING_ACTIVEMQ_BROKER_URL` | `tcp://activemq:61616` | Broker URL (`tcp://`, `nio://`, `amqp://`, or `failover:(...)`, first URI used) |
@@ -29,19 +28,23 @@ scripts/container-smoke.sh jms-email-consumer-rs:local
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | unset | `ecs` for one ECS JSON object per log line |
 | `RUST_LOG` | `info` | Log filter |
 
-Command-line arguments other than `healthcheck` are ignored (Compose may still pass the Java
-image's `-Xmx64m`).
+Command-line arguments other than `healthcheck` are ignored (older Compose files pass `-Xmx64m`).
+An invalid `EMAIL_FROM`, port or broker URL stops the process at startup.
 
 ## Behaviour
 
 - One message at a time, in queue order. The body is the backend's JSON `EmailDto`; the
   `_awesome_` property must be `EmailDTO`, `com.awesome.testing.dto.email.EmailDTO` or
   `com.awesome.testing.dto.email.EmailDto`.
-- The email goes out with the producer's subject and text unchanged. `template` is metadata for
-  the log line `Sent <TEMPLATE> email to <to>`; unknown names count as `GENERIC`.
+- The email goes out as text/plain UTF-8 from `EMAIL_FROM`, with the producer's subject (no
+  `Subject` header when it is null) and text unchanged; every line ends with CRLF. `template` is
+  metadata for the log line `Sent <TEMPLATE> email to <to>`; unknown names count as `GENERIC`.
+- Binding is lenient: unknown fields are ignored, scalars in text fields are taken as text, and
+  an object or array where text is expected fails the message.
 - A message that cannot be delivered (no or unknown type id, a body that is not an `EmailDto`, no
   recipient or text, an SMTP failure) is delivered again after one second, seven times in all, and
-  then moves to the broker's dead-letter queue `DLQ` with its body and properties.
+  then moves to the broker's dead-letter queue `DLQ` with its body and properties. Each failed
+  attempt logs one WARN line; the move to `DLQ` logs one ERROR line.
 - A lost broker connection is retried every five seconds.
 
 ## Operations
