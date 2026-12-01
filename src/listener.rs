@@ -326,4 +326,118 @@ mod tests {
         let invalid = Body::Data(vec![Data(Binary::from(vec![0xff, 0xfe]))].into());
         assert_eq!(body_text(&invalid), Err(DecodeError::NotText));
     }
+
+    #[test]
+    fn the_seventh_delivery_is_the_last() {
+        // `delivery_count` counts earlier failed deliveries: 5 means this is delivery 6.
+        assert_eq!(after_failure(5), AfterFailure::Redeliver);
+        assert_eq!(after_failure(6), AfterFailure::DeadLetter);
+        assert_eq!(MAX_DELIVERIES, 7);
+        assert_eq!(REDELIVERY_DELAY, Duration::from_secs(1));
+        assert_eq!(RECOVERY_INTERVAL, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn empty_text_and_empty_data_are_text() {
+        let empty_text = Body::Value(AmqpValue(Value::String(String::new())));
+        let no_sections = Body::Data(Vec::<Data>::new().into());
+
+        assert_eq!(body_text(&empty_text).unwrap(), "");
+        assert_eq!(body_text(&no_sections).unwrap(), "");
+    }
+
+    #[test]
+    fn a_character_split_across_data_sections_is_joined() {
+        let bytes = "ż".as_bytes();
+        let split = Body::Data(
+            vec![
+                Data(Binary::from(bytes[..1].to_vec())),
+                Data(Binary::from(bytes[1..].to_vec())),
+            ]
+            .into(),
+        );
+
+        assert_eq!(body_text(&split).unwrap(), "ż");
+    }
+
+    #[test]
+    fn symbols_binary_values_and_sequences_are_not_text() {
+        use fe2o3_amqp::types::messaging::AmqpSequence;
+
+        for body in [
+            Body::Value(AmqpValue(Value::Symbol(Symbol::from("email")))),
+            Body::Value(AmqpValue(Value::Binary(Binary::from(b"{}".to_vec())))),
+            Body::Value(AmqpValue(Value::Null)),
+            Body::Sequence(vec![AmqpSequence(vec![Value::String("{}".into())])].into()),
+        ] {
+            assert_eq!(body_text(&body), Err(DecodeError::NotText), "{body:?}");
+        }
+    }
+
+    fn mailer(port: u16) -> Mailer {
+        Mailer::new("127.0.0.1", port, "awesome@testing.com").unwrap()
+    }
+
+    /// A local port nothing listens on.
+    async fn closed_port() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    const EMAIL: &str = r#"{"to":"u@example.test","subject":"s","message":"m"}"#;
+
+    #[tokio::test]
+    async fn a_body_that_is_not_text_fails_before_decoding() {
+        let failure = deliver(&mailer(1), Some("EmailDTO"), Err(DecodeError::NotText))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(failure, Failure::Decode(DecodeError::NotText)));
+        assert_eq!(failure.to_string(), "The message body is not text");
+    }
+
+    #[tokio::test]
+    async fn decode_and_build_errors_fail_without_contacting_smtp() {
+        let mailer = mailer(closed_port().await);
+
+        let unknown = deliver(&mailer, Some("Foo"), Ok(EMAIL.into())).await;
+        assert!(matches!(
+            unknown,
+            Err(Failure::Decode(DecodeError::UnknownTypeId(_)))
+        ));
+
+        let no_recipient = deliver(&mailer, Some("EmailDTO"), Ok("{}".into())).await;
+        assert!(matches!(
+            no_recipient,
+            Err(Failure::Mail(MailError::NoRecipient))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_smtp_server_fails_the_attempt() {
+        let port = closed_port().await;
+
+        let failure = deliver(&mailer(port), Some("EmailDTO"), Ok(EMAIL.into()))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(&failure, Failure::Mail(MailError::Smtp { server, .. }) if *server == format!("127.0.0.1:{port}")),
+            "{failure}"
+        );
+        assert!(
+            failure
+                .to_string()
+                .starts_with(&format!("SMTP delivery to 127.0.0.1:{port} failed: ")),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn broker_errors_name_the_url() {
+        assert_eq!(
+            BrokerError::ConnectTimeout("amqp://activemq:61616".into()).to_string(),
+            "timed out connecting to amqp://activemq:61616"
+        );
+    }
 }
