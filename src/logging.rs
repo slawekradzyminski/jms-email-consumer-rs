@@ -130,3 +130,99 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The lines `emit` logs through a [`Formatter`] of `format`.
+    fn capture(format: LogFormat, emit: impl FnOnce()) -> String {
+        let buffer = Buffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::registry().with(
+            tfmt::layer()
+                .event_format(Formatter { format })
+                .with_writer(move || writer.clone()),
+        );
+        tracing::subscriber::with_default(subscriber, emit);
+        String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn plain_lines_follow_spring_boots_console_layout() {
+        let text = capture(LogFormat::Plain, || {
+            tracing::info!(target: "listener", count = 3, "Sent {} email", "GENERIC");
+        });
+        let (timestamp, rest) = text.split_once(' ').unwrap();
+
+        assert_eq!(timestamp.len(), 24, "{text}");
+        assert!(
+            rest.starts_with(&format!(" INFO {} --- [consumer] [", std::process::id())),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(&format!(
+                "] {:<40} : Sent GENERIC email count=3\n",
+                "listener"
+            )),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn ecs_lines_are_one_json_object_each() {
+        let text = capture(LogFormat::Ecs, || {
+            tracing::warn!(target: "listener", "first");
+            tracing::error!(target: "panic", reason = "x", "second");
+        });
+        let lines: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+
+        assert_eq!(lines.len(), 2, "{text}");
+        assert_eq!(
+            lines[0]["log"],
+            json!({"level": "WARN", "logger": "listener"})
+        );
+        assert_eq!(lines[0]["message"], "first");
+        assert_eq!(lines[1]["log"]["level"], "ERROR");
+        assert_eq!(lines[1]["message"], "second reason=x");
+        assert_eq!(lines[0]["service"], json!({"name": "consumer", "node": {}}));
+        assert_eq!(lines[0]["ecs"], json!({"version": "8.11"}));
+        assert_eq!(lines[0]["process"]["pid"], std::process::id());
+        assert!(lines[0]["@timestamp"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[test]
+    fn level_names_are_upper_case() {
+        assert_eq!(
+            [
+                Level::ERROR,
+                Level::WARN,
+                Level::INFO,
+                Level::DEBUG,
+                Level::TRACE
+            ]
+            .map(level_name),
+            ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"]
+        );
+    }
+}

@@ -216,4 +216,101 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn every_counter_starts_at_zero_with_help_and_type() {
+        let text = Metrics::new(SystemTime::now(), Instant::now(), 0.0).render();
+
+        for (name, kind) in [
+            ("application_started_time_seconds", "gauge"),
+            ("process_start_time_seconds", "gauge"),
+            ("process_uptime_seconds", "gauge"),
+            ("consumer_broker_connected", "gauge"),
+            ("consumer_emails_sent_total", "counter"),
+            ("consumer_email_attempts_failed_total", "counter"),
+            ("consumer_emails_dead_lettered_total", "counter"),
+        ] {
+            assert!(
+                text.lines()
+                    .any(|line| line.starts_with(&format!("# HELP {name} "))),
+                "{name}"
+            );
+            assert!(
+                text.lines()
+                    .any(|line| line == format!("# TYPE {name} {kind}")),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            line(&text, "consumer_email_attempts_failed_total "),
+            Some("consumer_email_attempts_failed_total 0")
+        );
+        assert_eq!(
+            line(&text, "consumer_emails_dead_lettered_total "),
+            Some("consumer_emails_dead_lettered_total 0")
+        );
+    }
+
+    #[test]
+    fn sent_counters_list_every_template_in_order_then_none() {
+        let text = Metrics::new(SystemTime::now(), Instant::now(), 0.0).render();
+        let labels: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("consumer_emails_sent_total{template=\""))
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect();
+
+        assert_eq!(
+            labels,
+            [
+                "GENERIC",
+                "PASSWORD_RESET_REQUESTED",
+                "PASSWORD_RESET_CONFIRMED",
+                "BACK_IN_STOCK",
+                "ORDER_SHIPPED",
+                "ORDER_DELIVERED",
+                "RETURN_UPDATED",
+                "none"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_ready_time_is_kept_from_the_first_attach() {
+        let metrics = Metrics::new(SystemTime::now(), Instant::now(), 0.0);
+        metrics.set_connected(true);
+        let first = line(&metrics.render(), "application_ready_time_seconds ")
+            .unwrap()
+            .to_string();
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        metrics.set_connected(false);
+        let detached = metrics.render();
+        metrics.set_connected(true);
+
+        assert_eq!(
+            line(&detached, "consumer_broker_connected "),
+            Some("consumer_broker_connected 0")
+        );
+        assert_eq!(
+            line(&detached, "application_ready_time_seconds "),
+            Some(first.as_str())
+        );
+        assert_eq!(
+            line(&metrics.render(), "application_ready_time_seconds "),
+            Some(first.as_str())
+        );
+        assert!(metrics.connected());
+    }
+
+    #[test]
+    fn the_start_time_is_seconds_since_the_epoch() {
+        let started_at = UNIX_EPOCH + std::time::Duration::from_millis(1_500);
+        let text = Metrics::new(started_at, Instant::now(), 0.0).render();
+
+        assert_eq!(
+            line(&text, "process_start_time_seconds "),
+            Some("process_start_time_seconds 1.5")
+        );
+    }
 }
