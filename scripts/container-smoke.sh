@@ -30,8 +30,8 @@ broker="consumer-rs-smoke-broker-${run_id}"
 mailpit="consumer-rs-smoke-mailpit-${run_id}"
 consumer="consumer-rs-smoke-app-${run_id}"
 
-artemis_image="apache/artemis:2.55.0@sha256:a192eee9c46e6352625ca9dbf0beebe4a34c363111c628bbb10c4aff1227341d"
-mailpit_image="axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d"
+artemis_image="apache/artemis:2.58.0@sha256:6ab6342e05768a6b174b5c55fd0bf89276e69709f217f52cb5b5344e25d1aa6f"
+mailpit_image="axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
 
 cleanup() {
   local status=$?
@@ -63,11 +63,12 @@ publish() {
 }
 
 # Messages waiting in a queue (`queue stat` column MESSAGE_COUNT).
+# Artemis 2.58 draws the table with box characters instead of |, hence the sed.
 queue_count() {
-  artemis queue stat --queueName "$1" 2>/dev/null | awk -F'|' -v q="$1" '$2 ~ "^"q" *$" { gsub(/ /, "", $5); print $5 }'
+  artemis queue stat --queueName "$1" 2>/dev/null | sed 's/│/|/g' | awk -F'|' -v q="$1" '$2 ~ "^"q" *$" { gsub(/ /, "", $5); print $5 }'
 }
 queue_consumers() {
-  artemis queue stat --queueName "$1" 2>/dev/null | awk -F'|' -v q="$1" '$2 ~ "^"q" *$" { gsub(/ /, "", $4); print $4 }'
+  artemis queue stat --queueName "$1" 2>/dev/null | sed 's/│/|/g' | awk -F'|' -v q="$1" '$2 ~ "^"q" *$" { gsub(/ /, "", $4); print $4 }'
 }
 
 wait_until() {  # seconds description command...

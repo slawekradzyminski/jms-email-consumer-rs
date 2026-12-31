@@ -1,8 +1,8 @@
 [package]
 name = "jms-email-consumer-rs"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 description = "Delivers the Awesome Testing shop's queued emails from Artemis to SMTP"
 repository = "https://github.com/slawekradzyminski/jms-email-consumer-rs"
 license = "MIT"
